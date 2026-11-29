@@ -5,6 +5,7 @@ from telethon.sessions import StringSession
 
 CHANNELS = ["moazvideos", "memovideos"]
 STATE = "state.json"
+WHO = {"moazvideos": "معاذ عليان", "memovideos": "محمود داود"}
 TITLES = json.load(open("titles.json")) if os.path.exists("titles.json") else {}
 PRIVACY = os.environ.get("YT_PRIVACY", "public")  # unlisted | public | private
 BACKFILL = int(os.environ.get("BACKFILL", "10"))
@@ -47,15 +48,15 @@ def clean(t):
     t = re.sub(r"([!?\u061F])\1+", r"\1", t)
     return re.sub(r"\s+", " ", t).strip()
 
-def make_meta(caption, channel_title, date, override=None):
+def make_meta(caption, channel_title, date, override=None, who=""):
     base = override or clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
     title = base
     if "مقارنة" not in title and len(title) <= 80:
         title += " | مقارنة الأديان"
     body = clean(" ".join((caption or "").split("\n")[1:]))
-    desc = (f"{base}\n\n{body}\n\n" if body else f"{base}\n\n")
-    desc += (f"شاهد الفيديو كاملا في مقارنة الأديان. {KEYWORDS}.\n"
-             "اشترك في القناة وفعّل الجرس ليصلك كل جديد.\n\n" + TAGS)
+    desc = f"{base}\n\n"
+    if body: desc += body + "\n\n"
+    desc += f"مقطع قصير من قناة {who}: حوار ومقارنة بين الأديان بالدليل.\nاشترك وفعّل الجرس ليصلك كل جديد.\n\n#مقارنة_الأديان #الإسلام #المسيحية"
     return title[:100], desc
 
 def vinfo(m):
@@ -94,12 +95,11 @@ async def main():
         for m in new:
             if done >= MAX_PER_RUN: break
             if is_video(m):
-                title, desc = make_meta(m.message, ent.title, m.date, TITLES.get(f"{ch}:{m.id}"))
+                title, desc = make_meta(m.message, ent.title, m.date, TITLES.get(f"{ch}:{m.id}"), WHO.get(ch, ent.title))
                 w, h, dur = vinfo(m)
                 short = h >= w and 0 < dur <= 180
                 note = "SHORTS" if short else f"NOT-SHORT w={w} h={h} dur={dur}s"
                 if short:
-                    if len(title) <= 90: title += " #Shorts"
                     desc += " #Shorts"
                 try:
                     with tempfile.TemporaryDirectory() as d:
