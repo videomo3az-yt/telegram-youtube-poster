@@ -5,6 +5,7 @@ from telethon.sessions import StringSession
 
 CHANNELS = ["moazvideos", "memovideos"]
 STATE = "state.json"
+TITLES = json.load(open("titles.json")) if os.path.exists("titles.json") else {}
 PRIVACY = os.environ.get("YT_PRIVACY", "public")  # unlisted | public | private
 BACKFILL = int(os.environ.get("BACKFILL", "10"))
 MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "5"))
@@ -46,8 +47,8 @@ def clean(t):
     t = re.sub(r"([!?\u061F])\1+", r"\1", t)
     return re.sub(r"\s+", " ", t).strip()
 
-def make_meta(caption, channel_title, date):
-    base = clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
+def make_meta(caption, channel_title, date, override=None):
+    base = override or clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
     title = base
     if "مقارنة" not in title and len(title) <= 80:
         title += " | مقارنة الأديان"
@@ -93,7 +94,7 @@ async def main():
         for m in new:
             if done >= MAX_PER_RUN: break
             if is_video(m):
-                title, desc = make_meta(m.message, ent.title, m.date)
+                title, desc = make_meta(m.message, ent.title, m.date, TITLES.get(f"{ch}:{m.id}"))
                 w, h, dur = vinfo(m)
                 short = h >= w and 0 < dur <= 180
                 note = "SHORTS" if short else f"NOT-SHORT w={w} h={h} dur={dur}s"
