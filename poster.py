@@ -1,0 +1,103 @@
+import asyncio, json, os, sys, tempfile, datetime
+import requests
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+
+CHANNELS = ["moazvideos", "memovideos"]
+STATE = "state.json"
+PRIVACY = os.environ.get("YT_PRIVACY", "public")  # unlisted | public | private
+BACKFILL = int(os.environ.get("BACKFILL", "10"))
+MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "5"))
+
+def yt_token():
+    r = requests.post("https://oauth2.googleapis.com/token", data={
+        "client_id": os.environ["YT_CLIENT_ID"], "client_secret": os.environ["YT_CLIENT_SECRET"],
+        "refresh_token": os.environ["YT_REFRESH_TOKEN"], "grant_type": "refresh_token"}, timeout=60)
+    r.raise_for_status()
+    return r.json()["access_token"]
+
+def upload(path, title, desc):
+    tok = yt_token()
+    meta = {"snippet": {"title": title[:100], "description": desc[:4900], "categoryId": "22"},
+            "status": {"privacyStatus": PRIVACY, "selfDeclaredMadeForKids": False}}
+    size = os.path.getsize(path)
+    h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json; charset=UTF-8",
+         "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/*"}
+    r = requests.post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+                      headers=h, data=json.dumps(meta), timeout=60)
+    r.raise_for_status()
+    url = r.headers["Location"]
+    with open(path, "rb") as f:
+        r = requests.put(url, data=f, headers={"Content-Length": str(size), "Content-Type": "video/*"}, timeout=7200)
+    r.raise_for_status()
+    return r.json()["id"]
+
+import re
+TAGS = "#مقارنة_الأديان #مقارنة_أديان #الإسلام #أديان #حوار_الأديان"
+KEYWORDS = ("مقارنة الأديان، مناظرات، حوار الأديان، الإسلام والمسيحية، الإسلام واليهودية، "
+            "أسئلة عن الأديان، ردود وشبهات، فيديوهات دينية")
+
+def clean(t):
+    t = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", t)         # tashkeel + tatweel
+    t = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF]", "", t)  # emojis
+    t = re.sub(r"https?://\S+|@\w+|t\.me/\S+", "", t)
+    t = re.sub(r"[.\u2026_*~=\-|#]{2,}", " ", t)
+    t = re.sub(r"^[\s.,;:!?\-_*#|\u060C\u061B]+|[\s.,;:\-_*#|\u060C\u061B]+$", "", t)
+    t = re.sub(r"([!?\u061F])\1+", r"\1", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+def make_meta(caption, channel_title, date):
+    base = clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
+    title = base
+    if "مقارنة" not in title and len(title) <= 80:
+        title += " | مقارنة الأديان"
+    body = clean(" ".join((caption or "").split("\n")[1:]))
+    desc = (f"{base}\n\n{body}\n\n" if body else f"{base}\n\n")
+    desc += (f"شاهد الفيديو كاملا في مقارنة الأديان. {KEYWORDS}.\n"
+             "اشترك في القناة وفعّل الجرس ليصلك كل جديد.\n\n" + TAGS)
+    return title[:100], desc
+
+def is_video(m):
+    if m.video: return True
+    d = m.document
+    return bool(d and (d.mime_type or "").startswith("video/"))
+
+async def main():
+    state = json.load(open(STATE)) if os.path.exists(STATE) else {}
+    c = TelegramClient(StringSession(os.environ["TG_SESSION"]), int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
+    await c.connect()
+    if not await c.is_user_authorized():
+        print("Telegram session not authorized"); sys.exit(1)
+    done = 0
+    stop = False
+    for ch in CHANNELS:
+        if stop: break
+        ent = await c.get_entity(ch)
+        last = state.get(ch)
+        if last is None:
+            # first run: start from now, do not upload old videos
+            vids = []
+            async for m in c.iter_messages(ent, limit=400):
+                if is_video(m): vids.append(m.id)
+                if len(vids) >= BACKFILL: break
+            state[ch] = (min(vids) - 1) if vids else 0
+            print(ch, "backfill from", state[ch]); last = state[ch]
+        new = [m async for m in c.iter_messages(ent, min_id=last, reverse=True) if m]
+        for m in new:
+            if done >= MAX_PER_RUN: break
+            if is_video(m):
+                title, desc = make_meta(m.message, ent.title, m.date)
+                try:
+                    with tempfile.TemporaryDirectory() as d:
+                        p = await c.download_media(m, file=d + "/v")
+                        vid = upload(p, title, desc)
+                except requests.HTTPError as e:
+                    print("upload failed", e.response.status_code, e.response.text[:300])
+                    stop = True; break
+                print(ch, m.id, "uploaded", vid); done += 1
+                state.setdefault("_log", []).append([ch, m.id, vid, title])
+            state[ch] = m.id
+    json.dump(state, open(STATE, "w"), indent=1)
+    await c.disconnect()
+
+asyncio.run(main())
