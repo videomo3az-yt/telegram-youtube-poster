@@ -57,6 +57,13 @@ def make_meta(caption, channel_title, date):
              "اشترك في القناة وفعّل الجرس ليصلك كل جديد.\n\n" + TAGS)
     return title[:100], desc
 
+def vinfo(m):
+    from telethon.tl.types import DocumentAttributeVideo
+    for a in (m.document.attributes if m.document else []):
+        if isinstance(a, DocumentAttributeVideo):
+            return a.w, a.h, a.duration
+    return 0, 0, 0
+
 def is_video(m):
     if m.video: return True
     d = m.document
@@ -87,6 +94,12 @@ async def main():
             if done >= MAX_PER_RUN: break
             if is_video(m):
                 title, desc = make_meta(m.message, ent.title, m.date)
+                w, h, dur = vinfo(m)
+                short = h >= w and 0 < dur <= 180
+                note = "SHORTS" if short else f"NOT-SHORT w={w} h={h} dur={dur}s"
+                if short:
+                    if len(title) <= 90: title += " #Shorts"
+                    desc += " #Shorts"
                 try:
                     with tempfile.TemporaryDirectory() as d:
                         p = await c.download_media(m, file=d + "/v")
@@ -95,7 +108,7 @@ async def main():
                     print("upload failed", e.response.status_code, e.response.text[:300])
                     stop = True; break
                 print(ch, m.id, "uploaded", vid); done += 1
-                state.setdefault("_log", []).append([ch, m.id, vid, title])
+                state.setdefault("_log", []).append([ch, m.id, vid, title, note])
             state[ch] = m.id
     json.dump(state, open(STATE, "w"), indent=1)
     await c.disconnect()
