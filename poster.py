@@ -42,6 +42,9 @@ KEYWORDS = ("مقارنة الأديان، مناظرات، حوار الأدي�
             "أسئلة عن الأديان، ردود وشبهات، فيديوهات دينية")
 
 def clean(t):
+    t = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufe0e\ufe0f\ufeff]", "", t)  # invisible chars
+    t = re.sub(r"(?<=[\u0600-\u06FF])[.\u2026_*~\-\u00b7\u066b\u066c]+(?=[\u0600-\u06FF])", "", t)  # dots inside words
+    t = re.sub(r"\s+([!?\u061F,\u060C])", r"\1", t)
     t = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", t)         # tashkeel + tatweel
     t = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF]", "", t)  # emojis
     t = re.sub(r"https?://\S+|@\w+|t\.me/\S+", "", t)
