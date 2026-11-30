@@ -9,7 +9,9 @@ WHO = {"moazvideos": "معاذ عليان", "memovideos": "محمود داود"}
 TITLES = json.load(open("titles.json")) if os.path.exists("titles.json") else {}
 PRIVACY = os.environ.get("YT_PRIVACY", "public")  # unlisted | public | private
 BACKFILL = int(os.environ.get("BACKFILL", "10"))
-MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "5"))
+MAX_PER_RUN = int(os.environ.get("MAX_PER_RUN", "50"))
+DAILY_LIMIT = {"memovideos": 3}  # per UTC day; moazvideos unlimited, always processed first
+TODAY = datetime.datetime.utcnow().strftime("%Y-%m-%d")
 
 def yt_token():
     r = requests.post("https://oauth2.googleapis.com/token", data={
@@ -73,6 +75,7 @@ def is_video(m):
 
 async def main():
     state = json.load(open(STATE)) if os.path.exists(STATE) else {}
+    state.setdefault("_skipold_moazvideos", True)  # moaz already caught up; only memo skips old
     c = TelegramClient(StringSession(os.environ["TG_SESSION"]), int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
     await c.connect()
     if not await c.is_user_authorized():
@@ -83,6 +86,12 @@ async def main():
         if stop: break
         ent = await c.get_entity(ch)
         last = state.get(ch)
+        if not state.get("_skipold_" + ch):
+            # new-only mode: ignore everything already posted on Telegram, upload only what arrives from now on
+            lm = [m async for m in c.iter_messages(ent, limit=1)]
+            state[ch] = lm[0].id if lm else 0
+            state["_skipold_" + ch] = True
+            print(ch, "skip old, start after", state[ch]); continue
         if last is None:
             # first run: start from now, do not upload old videos
             vids = []
@@ -94,6 +103,11 @@ async def main():
         new = [m async for m in c.iter_messages(ent, min_id=last, reverse=True) if m]
         for m in new:
             if done >= MAX_PER_RUN: break
+            lim = DAILY_LIMIT.get(ch)
+            if lim is not None and is_video(m):
+                used = sum(1 for e in state.get("_log", []) if e[0] == ch and len(e) > 5 and e[5] == TODAY)
+                if used >= lim:
+                    print(ch, "daily limit reached, waiting"); break
             if is_video(m):
                 title, desc = make_meta(m.message, ent.title, m.date, TITLES.get(f"{ch}:{m.id}"), WHO.get(ch, ent.title))
                 w, h, dur = vinfo(m)
@@ -109,7 +123,7 @@ async def main():
                     print("upload failed", e.response.status_code, e.response.text[:300])
                     stop = True; break
                 print(ch, m.id, "uploaded", vid); done += 1
-                state.setdefault("_log", []).append([ch, m.id, vid, title, note])
+                state.setdefault("_log", []).append([ch, m.id, vid, title, note, TODAY])
             state[ch] = m.id
     json.dump(state, open(STATE, "w"), indent=1)
     await c.disconnect()
