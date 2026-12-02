@@ -53,15 +53,21 @@ def clean(t):
     t = re.sub(r"([!?\u061F])\1+", r"\1", t)
     return re.sub(r"\s+", " ", t).strip()
 
+def short_title(t, limit=58):
+    t = t.strip()
+    if len(t) <= limit: return t
+    cut = t[:limit].rsplit(" ", 1)[0]
+    return re.sub(r"[\s.,;:!?\u061F\u060C\-_|]+$", "", cut)
+
 def make_meta(caption, channel_title, date, override=None, who=""):
     base = override or clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
-    title = base
-    if "مقارنة" not in title and len(title) <= 80:
-        title += " | مقارنة الأديان"
+    title = short_title(base)
+    if "\u0645\u0642\u0627\u0631\u0646\u0629" not in title:
+        title += " | \u0645\u0642\u0627\u0631\u0646\u0629 \u0627\u0644\u0623\u062f\u064a\u0627\u0646"
     body = clean(" ".join((caption or "").split("\n")[1:]))
     desc = f"{base}\n\n"
     if body: desc += body + "\n\n"
-    desc += f"مقطع قصير من قناة {who}: حوار ومقارنة بين الأديان بالدليل.\nاشترك وفعّل الجرس ليصلك كل جديد.\n\n#مقارنة_الأديان #الإسلام #المسيحية"
+    desc += f"\u0645\u0642\u0637\u0639 \u0645\u0646 \u062d\u0648\u0627\u0631 \u0648\u0645\u0642\u0627\u0631\u0646\u0629 \u0628\u064a\u0646 \u0627\u0644\u0623\u062f\u064a\u0627\u0646 \u0628\u0627\u0644\u062f\u0644\u064a\u0644.\n\u0627\u0634\u062a\u0631\u0643 \u0641\u064a \u0627\u0644\u0642\u0646\u0627\u0629 \u0644\u064a\u0635\u0644\u0643 \u0643\u0644 \u0645\u0642\u0637\u0639 \u062c\u062f\u064a\u062f.\n\n#\u0645\u0642\u0627\u0631\u0646\u0629_\u0627\u0644\u0623\u062f\u064a\u0627\u0646 #\u0627\u0644\u0625\u0633\u0644\u0627\u0645 #\u0627\u0644\u0645\u0633\u064a\u062d\u064a\u0629 #\u0627\u0644\u0643\u0646\u064a\u0633\u0629"
     return title[:100], desc
 
 def vinfo(m):
