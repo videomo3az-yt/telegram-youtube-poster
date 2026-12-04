@@ -46,18 +46,26 @@ def clean(t):
     t = re.sub(r"(?<=[\u0600-\u06FF])[.\u2026_*~\-\u00b7\u066b\u066c]+(?=[\u0600-\u06FF])", "", t)  # dots inside words
     t = re.sub(r"\s+([!?\u061F,\u060C])", r"\1", t)
     t = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", t)         # tashkeel + tatweel
-    t = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF]", "", t)  # emojis
+    t = re.sub(r"[\U00010000-\U0010FFFF\u2600-\u27BF\u20e3]", "", t)  # emojis
     t = re.sub(r"https?://\S+|@\w+|t\.me/\S+", "", t)
     t = re.sub(r"[.\u2026_*~=\-|#]{2,}", " ", t)
     t = re.sub(r"^[\s.,;:!?\-_*#|\u060C\u061B]+|[\s.,;:\-_*#|\u060C\u061B]+$", "", t)
     t = re.sub(r"([!?\u061F])\1+", r"\1", t)
     return re.sub(r"\s+", " ", t).strip()
 
-def short_title(t, limit=58):
+def short_title(t, limit=62):
     t = t.strip()
     if len(t) <= limit: return t
-    cut = t[:limit].rsplit(" ", 1)[0]
-    return re.sub(r"[\s.,;:!?\u061F\u060C\-_|]+$", "", cut)
+    head = t[:limit + 1]
+    # prefer ending on a sentence mark so the title is a whole phrase
+    cut = -1
+    for m in re.finditer(r"[!?\u061F:\u060C.]", head):
+        if m.start() >= 20: cut = m.start()
+    if cut >= 0:
+        out = head[:cut + 1] if head[cut] in "!?\u061F" else head[:cut]
+    else:
+        out = head[:limit].rsplit(" ", 1)[0]
+    return re.sub(r"[\s.,;:\u060C\-_|]+$", "", out)
 
 def make_meta(caption, channel_title, date, override=None, who=""):
     base = override or clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
