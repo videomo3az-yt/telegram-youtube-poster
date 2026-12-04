@@ -78,6 +78,23 @@ def make_meta(caption, channel_title, date, override=None, who=""):
     desc += f"\u0645\u0642\u0637\u0639 \u0645\u0646 \u062d\u0648\u0627\u0631 \u0648\u0645\u0642\u0627\u0631\u0646\u0629 \u0628\u064a\u0646 \u0627\u0644\u0623\u062f\u064a\u0627\u0646 \u0628\u0627\u0644\u062f\u0644\u064a\u0644.\n\u0627\u0634\u062a\u0631\u0643 \u0641\u064a \u0627\u0644\u0642\u0646\u0627\u0629 \u0644\u064a\u0635\u0644\u0643 \u0643\u0644 \u0645\u0642\u0637\u0639 \u062c\u062f\u064a\u062f.\n\n#\u0645\u0642\u0627\u0631\u0646\u0629_\u0627\u0644\u0623\u062f\u064a\u0627\u0646 #\u0627\u0644\u0625\u0633\u0644\u0627\u0645 #\u0627\u0644\u0645\u0633\u064a\u062d\u064a\u0629 #\u0627\u0644\u0643\u0646\u064a\u0633\u0629"
     return title[:100], desc
 
+def transcribe(path):
+    # free speech-to-text on the runner; gist only, used to title captionless posts
+    try:
+        import subprocess
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "faster-whisper"], check=True)
+            from faster_whisper import WhisperModel
+        wav = path + ".wav"
+        subprocess.run(["ffmpeg", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "16000", wav], check=True, capture_output=True)
+        model = WhisperModel("small", device="cpu", compute_type="int8")
+        segs, _ = model.transcribe(wav, language="ar", beam_size=1)
+        return " ".join(x.text.strip() for x in segs)[:3000]
+    except Exception as e:
+        return "ERROR " + str(e)[:200]
+
 def vinfo(m):
     from telethon.tl.types import DocumentAttributeVideo
     for a in (m.document.attributes if m.document else []):
@@ -135,12 +152,15 @@ async def main():
                 try:
                     with tempfile.TemporaryDirectory() as d:
                         p = await c.download_media(m, file=d + "/v")
+                        tr = transcribe(p) if not clean((m.message or "").strip()) else None
                         vid = upload(p, title, desc)
                 except requests.HTTPError as e:
                     print("upload failed", e.response.status_code, e.response.text[:300])
                     stop = True; break
                 print(ch, m.id, "uploaded", vid); done += 1
                 state.setdefault("_log", []).append([ch, m.id, vid, title, note, TODAY])
+                if tr is not None:
+                    state.setdefault("_transcripts", {})[f"{ch}:{m.id}"] = {"vid": vid, "text": tr}
             state[ch] = m.id
     json.dump(state, open(STATE, "w"), indent=1)
     await c.disconnect()
