@@ -128,11 +128,24 @@ async def collect_pending(c, state):
         except Exception:
             continue
         last = state.get(ch) or 0
+        lim = DAILY_LIMIT.get(ch)
         try:
-            async for m in c.iter_messages(ent, min_id=last, reverse=True, limit=60):
-                if is_video(m):
-                    t = clean((m.message or "").strip().split("\n")[0])
-                    out.append({"channel": ch, "msg_id": m.id, "title": (t or "")[:90]})
+            items = []
+            if lim:
+                # capped channel: only the newest `lim` unuploaded videos will ever be uploaded
+                async for m in c.iter_messages(ent, limit=max(lim * 4, 12)):
+                    if m.id <= last:
+                        break
+                    if is_video(m):
+                        t = clean((m.message or "").strip().split("\n")[0])
+                        items.append({"channel": ch, "msg_id": m.id, "title": (t or "")[:90]})
+                items = list(reversed(items))[-lim:]
+            else:
+                async for m in c.iter_messages(ent, min_id=last, reverse=True, limit=60):
+                    if is_video(m):
+                        t = clean((m.message or "").strip().split("\n")[0])
+                        items.append({"channel": ch, "msg_id": m.id, "title": (t or "")[:90]})
+            out.extend(items)
         except Exception as e:
             print("pending scan failed", ch, str(e)[:150])
     return out
@@ -166,6 +179,26 @@ async def main():
             state[ch] = (min(vids) - 1) if vids else 0
             print(ch, "backfill from", state[ch]); last = state[ch]
         new = [m async for m in c.iter_messages(ent, min_id=last, reverse=True) if m]
+        lim = DAILY_LIMIT.get(ch)
+        if lim is not None and new:
+            # newest-first policy for capped channels: today's quota goes to the most recent videos.
+            # Anything older than those is dropped for good and never uploaded later.
+            used = sum(1 for e in state.get("_log", []) if e[0] == ch and len(e) > 5 and e[5] == TODAY)
+            room = max(0, min(lim - used, MAX_PER_RUN - done))
+            vids = [m for m in new if is_video(m)]
+            if room <= 0:
+                if vids:
+                    print(ch, "quota done for today;", len(vids), "video(s) wait, tomorrow takes the newest")
+                continue
+            newest = vids[-room:]
+            dropped = vids[:-room]
+            for m in dropped:
+                state.setdefault("_dropped", []).append([ch, m.id, TODAY])
+                print(ch, m.id, "dropped: older than the newest", len(newest), "unuploaded video(s)")
+            state["_dropped"] = state.get("_dropped", [])[-300:]
+            if dropped:
+                state[ch] = dropped[-1].id  # keep the newest ones queued for this run
+            new = newest
         for m in new:
             if done >= MAX_PER_RUN: break
             lim = DAILY_LIMIT.get(ch)
