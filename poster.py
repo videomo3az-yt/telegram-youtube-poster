@@ -204,8 +204,22 @@ async def main():
         blocked["pending_count"] = len(pend)
         blocked["recent_daily_rate"] = rate
         blocked["estimated_days"] = math.ceil(len(pend) / rate) if rate > 0 else None
+        per = Counter(p["channel"] for p in pend)
+        blocked["pending_by_channel"] = dict(per)
+        blocked["daily_cap"] = dict(DAILY_LIMIT)
+        blocked["days_at_cap"] = {ch: (math.ceil(per.get(ch, 0) / lim) if per.get(ch) else 0)
+                                  for ch, lim in DAILY_LIMIT.items()}
+        capch, caplim = "memovideos", DAILY_LIMIT.get("memovideos")
+        if caplim:
+            blocked["capped_backlog"] = {
+                "channel": capch,
+                "queued": per.get(capch, 0),
+                "daily_cap": caplim,
+                "days_at_cap": blocked["days_at_cap"].get(capch, 0),
+            }
         state["_blocked"] = blocked
-        print("BLOCKED", blocked["reason"], "pending", len(pend), "rate", rate, "days", blocked["estimated_days"])
+        print("BLOCKED", blocked["reason"], "pending", len(pend), "rate", rate, "days", blocked["estimated_days"],
+              "capped", blocked.get("capped_backlog"))
     else:
         state.pop("_blocked", None)
     json.dump(state, open(STATE, "w"), indent=1)
@@ -213,6 +227,10 @@ async def main():
     if blocked:
         print("::error::UPLOAD BLOCKED by YouTube (%s). %d videos queued, ~%.1f/day, about %s day(s) of backlog."
               % (blocked["reason"], blocked["pending_count"], blocked["recent_daily_rate"], blocked["estimated_days"]))
+        cb = blocked.get("capped_backlog")
+        if cb:
+            print("::warning::%s queue: %d queued, capped at %d/day, so %s day(s) just for what is already queued."
+                  % (cb["channel"], cb["queued"], cb["daily_cap"], cb["days_at_cap"]))
         sys.exit(1)
 
 asyncio.run(main())
