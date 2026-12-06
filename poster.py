@@ -52,21 +52,28 @@ def clean(t):
     t = re.sub(r"[.\u2026_*~=\-|#]{2,}", " ", t)
     t = re.sub(r"^[\s.,;:!?\-_*#|\u060C\u061B]+|[\s.,;:\-_*#|\u060C\u061B]+$", "", t)
     t = re.sub(r"([!?\u061F])\1+", r"\1", t)
+    t = re.sub(r"([!?\u061F\u060C])(?=[\u0600-\u06FF])", r"\1 ", t)  # space after punctuation
     return re.sub(r"\s+", " ", t).strip()
+
+DANGLING = {"هل","حوار","في","من","على","عن","إلى","الذي","التي","أن","إن","و","أو","مع","يا","هذا","هذه","كان","ثم","قد","تخيل"}
 
 def short_title(t, limit=62):
     t = t.strip()
     if len(t) <= limit: return t
     head = t[:limit + 1]
-    # prefer ending on a sentence mark so the title is a whole phrase
-    cut = -1
-    for m in re.finditer(r"[!?\u061F:\u060C.]", head):
-        if m.start() >= 20: cut = m.start()
-    if cut >= 0:
-        out = head[:cut + 1] if head[cut] in "!?\u061F" else head[:cut]
-    else:
-        out = head[:limit].rsplit(" ", 1)[0]
-    return re.sub(r"[\s.,;:\u060C\-_|]+$", "", out)
+    out = ""
+    for m in reversed(list(re.finditer(r"[!?\u061F:\u060C.]", head))):
+        cand = head[:m.end()] if head[m.start()] in "!?\u061F" else head[:m.start()]
+        cand = re.sub(r"[\s.,;:\u060C\-_|]+$", "", cand)
+        if len(cand) >= 30:
+            out = cand
+            break
+    if not out:
+        out = re.sub(r"[\s.,;:\u060C\-_|]+$", "", head[:limit].rsplit(" ", 1)[0])
+    words = out.split(" ")
+    while len(words) > 3 and (words[-1] in DANGLING or len(words[-1]) <= 2):
+        words.pop()
+    return " ".join(words)
 
 def make_meta(caption, channel_title, date, override=None, who=""):
     base = override or clean((caption or "").strip().split("\n")[0]) or clean(channel_title)
