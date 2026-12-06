@@ -526,10 +526,20 @@
  "_blocked": {
   "reason": "uploadLimitExceeded",
   "status": 400,
-  "channel": "memovideos",
-  "msg_id": 1180,
-  "at": "2026-12-06T13:50:25.125378Z",
+  "channel": "moazvideos",
+  "msg_id": 4599,
+  "at": "2026-12-06T14:38:34.644900Z",
   "pending": [
+   {
+    "channel": "moazvideos",
+    "msg_id": 4599,
+    "title": "\u0645\u0633\u064a\u062d\u064a \u064a\u0643\u0630\u0628 \u0639\u0644\u0649 \u0627\u0644\u0642\u0631\u0622\u0646 \u0627\u0644\u0643\u0631\u064a\u0645 \u0628\u0643\u0644 \u0648\u0642\u0627\u062d\u0629! \u064a\u0641\u062a\u0631\u064a \u0648\u0645\u0639\u0627\u0630 \u0639\u0644\u064a\u0627\u0646 \u064a\u062d\u0631\u062c\u0647!"
+   },
+   {
+    "channel": "moazvideos",
+    "msg_id": 4600,
+    "title": "\u0627\u0644\u0623\u0646\u0628\u0627 \u0623\u063a\u0627\u062b\u0648\u0646 \u0648\u0627\u0644\u0631\u062f \u0639\u0644\u0649 \u0627\u0644\u0634\u0627\u0628 \u0645\u0639\u0627\u0630 \u0639\u0644\u064a\u0627\u0646! \u0627\u0644\u0643\u0646\u064a\u0633\u0629 \u0643\u0644\u0647\u0627 \u062a\u0637\u0627\u0644\u0628 \u0628\u0627\u0644\u0631\u062f \u0639\u0644\u0649 \u0645\u0639\u0627\u0630 \u0639\u0644\u064a\u0627\u0646!"
+   },
    {
     "channel": "memovideos",
     "msg_id": 1180,
@@ -576,8 +586,24 @@
     "title": "\u0645\u062d\u0645\u0648\u062f \u062f\u0627\u0648\u062f \u064a\u062e\u0631\u062c \u0639\u0646 \u0634\u0639\u0648\u0631\u0647 \u0628\u0633\u0628\u0628 \u0645\u0633\u064a\u062d\u064a! \u0647\u0644 \u0623\u0646\u062a\u0645 \u0628\u0634\u0631\u061f!"
    }
   ],
-  "pending_count": 9,
+  "pending_count": 11,
   "recent_daily_rate": 6.7,
-  "estimated_days": 2
+  "estimated_days": 2,
+  "pending_by_channel": {
+   "moazvideos": 2,
+   "memovideos": 9
+  },
+  "daily_cap": {
+   "memovideos": 3
+  },
+  "days_at_cap": {
+   "memovideos": 3
+  },
+  "capped_backlog": {
+   "channel": "memovideos",
+   "queued": 9,
+   "daily_cap": 3,
+   "days_at_cap": 3
+  }
  }
 }
