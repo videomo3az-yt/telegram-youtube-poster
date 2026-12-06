@@ -1,4 +1,5 @@
-import asyncio, json, os, sys, tempfile, datetime
+import asyncio, json, math, os, sys, tempfile, datetime
+from collections import Counter
 import requests
 from telethon import TelegramClient
 from telethon.sessions import StringSession
@@ -107,6 +108,28 @@ def is_video(m):
     d = m.document
     return bool(d and (d.mime_type or "").startswith("video/"))
 
+def upload_rate(state, days=3):
+    c = Counter(e[5] for e in state.get("_log", []) if len(e) > 5)
+    vals = [c[d] for d in sorted(c)[-days:]]
+    return round(sum(vals) / len(vals), 1) if vals else 0.0
+
+async def collect_pending(c, state):
+    out = []
+    for ch in CHANNELS:
+        try:
+            ent = await c.get_entity(ch)
+        except Exception:
+            continue
+        last = state.get(ch) or 0
+        try:
+            async for m in c.iter_messages(ent, min_id=last, reverse=True, limit=60):
+                if is_video(m):
+                    t = clean((m.message or "").strip().split("\n")[0])
+                    out.append({"channel": ch, "msg_id": m.id, "title": (t or "")[:90]})
+        except Exception as e:
+            print("pending scan failed", ch, str(e)[:150])
+    return out
+
 async def main():
     state = json.load(open(STATE)) if os.path.exists(STATE) else {}
     state.setdefault("_skipold_moazvideos", True)  # moaz already caught up; only memo skips old
@@ -116,6 +139,7 @@ async def main():
         print("Telegram session not authorized"); sys.exit(1)
     done = 0
     stop = False
+    blocked = None
     for ch in CHANNELS:
         if stop: break
         ent = await c.get_entity(ch)
@@ -155,14 +179,33 @@ async def main():
                         tr = transcribe(p) if not clean((m.message or "").strip()) else None
                         vid = upload(p, title, desc)
                 except requests.HTTPError as e:
-                    print("upload failed", e.response.status_code, e.response.text[:300])
+                    body = e.response.text[:500]
+                    print("upload failed", e.response.status_code, body)
+                    reason = "uploadLimitExceeded" if "uploadLimitExceeded" in body else f"http{e.response.status_code}"
+                    blocked = {"reason": reason, "status": e.response.status_code, "channel": ch,
+                               "msg_id": m.id, "at": datetime.datetime.utcnow().isoformat() + "Z"}
                     stop = True; break
                 print(ch, m.id, "uploaded", vid); done += 1
                 state.setdefault("_log", []).append([ch, m.id, vid, title, note, TODAY])
                 if tr is not None:
                     state.setdefault("_transcripts", {})[f"{ch}:{m.id}"] = {"vid": vid, "text": tr}
             state[ch] = m.id
+    if blocked:
+        pend = await collect_pending(c, state)
+        rate = upload_rate(state)
+        blocked["pending"] = pend
+        blocked["pending_count"] = len(pend)
+        blocked["recent_daily_rate"] = rate
+        blocked["estimated_days"] = math.ceil(len(pend) / rate) if rate > 0 else None
+        state["_blocked"] = blocked
+        print("BLOCKED", blocked["reason"], "pending", len(pend), "rate", rate, "days", blocked["estimated_days"])
+    else:
+        state.pop("_blocked", None)
     json.dump(state, open(STATE, "w"), indent=1)
     await c.disconnect()
+    if blocked:
+        print("::error::UPLOAD BLOCKED by YouTube (%s). %d videos queued, ~%.1f/day, about %s day(s) of backlog."
+              % (blocked["reason"], blocked["pending_count"], blocked["recent_daily_rate"], blocked["estimated_days"]))
+        sys.exit(1)
 
 asyncio.run(main())
